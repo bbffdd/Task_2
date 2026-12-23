@@ -1,5 +1,6 @@
 BASE_URL = 'https://qa-stellarburgers.education-services.ru/api'
 TEST_PASSWORD = 'Qwerty123!'
+TEST_NAME = 'Иван Петров'
 UPDATED_NAME = 'Анна Смирнова'
 UPDATED_PASSWORD = 'NewQwerty456!'
 

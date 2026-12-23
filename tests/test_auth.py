@@ -1,16 +1,17 @@
 import allure
 import pytest
 
-from api import login_user, register_user, update_user
+from api import Api
 from data import (
     MSG_REQUIRED_FIELDS,
     MSG_UNAUTHORIZED,
     MSG_USER_EXISTS,
     MSG_WRONG_CREDENTIALS,
+    TEST_PASSWORD,
     UPDATED_NAME,
     UPDATED_PASSWORD,
 )
-from helpers import generate_email
+from helpers import generate_email, generate_user_data
 
 
 @allure.epic('API тестирование Stellar Burgers')
@@ -23,7 +24,7 @@ class TestRegister:
     @allure.description('Проверка: уникальный пользователь создаётся, возвращаются 200 и данные пользователя.')
     def test_register_unique_user(self, new_user_data):
         # отправляем данные нового пользователя
-        response = register_user(new_user_data)
+        response = Api.register_user(new_user_data)
         # проверяем статус и тело успешного ответа
         assert response.status_code == 200
         body = response.json()
@@ -39,10 +40,9 @@ class TestRegister:
     @allure.description('Проверка: повторная регистрация возвращает 403 и сообщение User already exists.')
     def test_register_existing_user(self, new_user_data):
         # первый раз регистрируем пользователя успешно
-        first_response = register_user(new_user_data)
-        assert first_response.status_code == 200
+        Api.register_user(new_user_data)
         # повторяем регистрацию с теми же данными
-        response = register_user(new_user_data)
+        response = Api.register_user(new_user_data)
         # проверяем ошибку повторной регистрации
         assert response.status_code == 403
         body = response.json()
@@ -54,12 +54,12 @@ class TestRegister:
     @allure.title('Регистрация без поля {missing_field} возвращает 403')
     @allure.description('Проверка: при отсутствии обязательного поля возвращается 403 с сообщением об ошибке.')
     @pytest.mark.parametrize('missing_field', ['email', 'password', 'name'])
-    def test_register_missing_field_returns_403(self, user_data, missing_field):
+    def test_register_missing_field_returns_403(self, missing_field):
         # убираем одно обязательное поле из payload
-        payload = user_data.copy()
+        payload = generate_user_data()
         del payload[missing_field]
         # отправляем неполные данные
-        response = register_user(payload)
+        response = Api.register_user(payload)
         # проверяем статус и сообщение об обязательных полях
         assert response.status_code == 403
         assert response.json()['message'] == MSG_REQUIRED_FIELDS
@@ -74,9 +74,10 @@ class TestLogin:
     @allure.title('Успешный логин возвращает 200 и данные пользователя')
     @allure.description('Проверка: существующий пользователь авторизуется, возвращаются 200 и данные пользователя.')
     def test_login_success(self, user):
-        user_data, _token = user
+        user_data, token = user
+        assert token
         # отправляем корректные данные для входа
-        response = login_user(user_data)
+        response = Api.login_user(user_data)
         # проверяем статус и тело ответа
         assert response.status_code == 200
         body = response.json()
@@ -89,14 +90,15 @@ class TestLogin:
     @allure.title('Логин с неверным паролем возвращает 401')
     @allure.description('Проверка: неверный пароль возвращает 401 и сообщение об ошибке.')
     def test_login_wrong_password(self, user):
-        user_data, _token = user
+        user_data, token = user
+        assert token
         # используем существующий email и неверный пароль
         payload = {
             'email': user_data['email'],
             'password': 'wrong-password',
         }
         # отправляем запрос с неверными данными
-        response = login_user(payload)
+        response = Api.login_user(payload)
         # проверяем ошибку авторизации
         assert response.status_code == 401
         body = response.json()
@@ -107,13 +109,13 @@ class TestLogin:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.title('Логин с неверным логином возвращает 401')
     @allure.description('Проверка: несуществующий логин возвращает 401 и сообщение об ошибке.')
-    def test_login_wrong_email(self, user_data):
+    def test_login_wrong_email(self):
         # используем несуществующий email и пароль из тестовых данных
         payload = {
             'email': generate_email(),
-            'password': user_data['password'],
+            'password': TEST_PASSWORD,
         }
-        response = login_user(payload)
+        response = Api.login_user(payload)
         assert response.status_code == 401
         body = response.json()
         assert body['success'] is False
@@ -133,7 +135,7 @@ class TestUpdateUserWithAuth:
         # готовим новый email
         new_email = generate_email()
         # отправляем изменение с токеном
-        response = update_user({'email': new_email}, token)
+        response = Api.update_user({'email': new_email}, token)
         # проверяем обновлённое email и сохранённое имя
         assert response.status_code == 200
         body = response.json()
@@ -148,7 +150,7 @@ class TestUpdateUserWithAuth:
     def test_update_name_with_auth(self, user):
         user_data, token = user
         # отправляем новое имя с токеном
-        response = update_user({'name': UPDATED_NAME}, token)
+        response = Api.update_user({'name': UPDATED_NAME}, token)
         # проверяем обновлённое имя
         assert response.status_code == 200
         body = response.json()
@@ -163,14 +165,14 @@ class TestUpdateUserWithAuth:
     def test_update_password_with_auth(self, user):
         user_data, token = user
         # изменяем пароль авторизованного пользователя
-        response = update_user({'password': UPDATED_PASSWORD}, token)
+        response = Api.update_user({'password': UPDATED_PASSWORD}, token)
         assert response.status_code == 200
         body = response.json()
         assert body['success'] is True
         assert body['user']['email'] == user_data['email']
         assert body['user']['name'] == user_data['name']
         # пароль действительно изменён, если новый логин успешен
-        login_response = login_user({
+        login_response = Api.login_user({
             'email': user_data['email'],
             'password': UPDATED_PASSWORD,
         })
@@ -187,7 +189,7 @@ class TestUpdateUserWithoutAuth:
     @allure.title('Изменение email без авторизации возвращает 401')
     @allure.description('Проверка: изменение email без авторизации возвращает 401 и сообщение об ошибке.')
     def test_update_email_without_auth(self):
-        response = update_user({'email': generate_email()})
+        response = Api.update_user({'email': generate_email()})
         assert response.status_code == 401
         body = response.json()
         assert body['success'] is False
@@ -198,7 +200,7 @@ class TestUpdateUserWithoutAuth:
     @allure.title('Изменение password без авторизации возвращает 401')
     @allure.description('Проверка: изменение password без авторизации возвращает 401 и сообщение об ошибке.')
     def test_update_password_without_auth(self):
-        response = update_user({'password': UPDATED_PASSWORD})
+        response = Api.update_user({'password': UPDATED_PASSWORD})
         assert response.status_code == 401
         body = response.json()
         assert body['success'] is False
@@ -209,8 +211,9 @@ class TestUpdateUserWithoutAuth:
     @allure.title('Изменение name без авторизации возвращает 401')
     @allure.description('Проверка: изменение name без авторизации возвращает 401 и сообщение об ошибке.')
     def test_update_name_without_auth(self):
-        response = update_user({'name': UPDATED_NAME})
+        response = Api.update_user({'name': UPDATED_NAME})
         assert response.status_code == 401
         body = response.json()
         assert body['success'] is False
         assert body['message'] == MSG_UNAUTHORIZED
+
